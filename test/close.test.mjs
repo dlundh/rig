@@ -16,7 +16,7 @@ import path from 'node:path'
 import { strip, readJson } from './harness.mjs'
 import { billingInstall } from './billing-install.mjs'
 
-const { dataRoot, workRoot, rig, git, gitMust, github, setGithub, squashMergeAndDeleteBranch, bare, commitWork, cutStage, seedPr, seedIssue, issueNumbered, withVisibility, worktree, record, cleanup } = billingInstall('rig-close-')
+const { tmp, install, dataRoot, workRoot, rig, git, gitMust, github, setGithub, squashMergeAndDeleteBranch, bare, commitWork, cutStage, seedPr, seedIssue, issueNumbered, withVisibility, worktree, record, cleanup } = billingInstall('rig-close-')
 
 after(cleanup)
 
@@ -879,6 +879,200 @@ test('doctor reports a contradiction as an error, not a warning', () => {
   const r = rig(['doctor'])
   assert.match(r.out, /given-up: abandoned, but no `closedAt`/)
   assert.match(r.out, /should not be possible; please file an issue/)
+})
+
+// ------------------------------------------------- ignored files
+
+// `git status --porcelain` does not list what git ignores, so a worktree holding the only copy of a
+// `.env` or a sign-in state reads as clean, and the teardown takes it (#301). The close names them
+// and carries on; it does not refuse, because `node_modules/` and build output are ignored too.
+// What a setup or a build brings back is left out of the naming.
+const IGNORES = '.env.local\n.env.test\n.auth/\nnode_modules/\ndist/\n*.log\n'
+
+const ignoringWork = id => {
+  assert.equal(rig(['new', id, '--title', `${id} work`, '--type', 'feat', '--no-ticket']).code, 0)
+  assert.equal(rig(['attach', 'billing', '--work', id]).code, 0)
+  const dest = worktree(id, 'billing')
+  fs.writeFileSync(path.join(dest, '.gitignore'), IGNORES)
+  gitMust(dest, 'add', '.gitignore')
+  gitMust(dest, 'commit', '-qm', `${id}: ignore local state`)
+  return dest
+}
+
+const put = (dir, file, text = 'x\n') => {
+  fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
+  fs.writeFileSync(path.join(dir, file), text)
+}
+
+test('a close names the ignored files a worktree holds before it removes them, and carries on (#301)', () => {
+  const dest = ignoringWork('ignored-secrets')
+  put(dest, '.env.local', 'SECRET=only-here\n')
+  put(dest, '.auth/state.json', '{}\n')
+  put(dest, 'node_modules/x/index.js')
+
+  const r = rig(['close', '--work', 'ignored-secrets', '--abandoned'])
+  assert.equal(r.code, 0, r.out)
+  const out = strip(r.out)
+  assert.match(out, /billing: 1 ignored file and 1 folder go with it when it is removed, and nothing else holds them:\n\s+• \.auth\/\n\s+• \.env\.local\n[\s\S]*removed worktree billing/)
+  assert.doesNotMatch(out, /node_modules/, 'what a setup brings back is not named')
+  assert.equal(fs.existsSync(dest), false, 'named, not refused on')
+})
+
+test('a close of a work that landed names its ignored files too (#301)', () => {
+  assert.equal(rig(['new', 'ignored-landed', '--title', 'ignored-landed work', '--type', 'feat', '--no-ticket']).code, 0)
+  assert.equal(rig(['attach', 'billing', '--work', 'ignored-landed']).code, 0)
+  const dest = worktree('ignored-landed', 'billing')
+  fs.writeFileSync(path.join(dest, '.gitignore'), IGNORES)
+  gitMust(dest, 'add', '.gitignore')
+  commitWork(dest, 'ignored-landed: the work')
+  gitMust(dest, 'push', '-q', '-u', 'origin', 'HEAD')
+  seedPr({
+    branch: 'feat/ignored-landed-work', number: 60, state: 'MERGED', head: gitMust(dest, 'rev-parse', 'HEAD'),
+    url: 'https://github.com/acme/billing/pull/60', mergedAt: '2026-09-20T00:00:00Z',
+  })
+  put(dest, '.env.local', 'SECRET=only-here\n')
+
+  const r = rig(['close', '--work', 'ignored-landed'])
+  assert.equal(r.code, 0, r.out)
+  assert.match(strip(r.out), /billing: 1 ignored file goes with it when it is removed, and nothing else holds it:\n\s+• \.env\.local\n[\s\S]*removed worktree billing/)
+  assert.match(strip(r.out), /closed ignored-landed/)
+})
+
+test('ignored folders a setup or a build recreates are not named (#301)', () => {
+  const dest = ignoringWork('ignored-rebuilt')
+  put(dest, 'node_modules/x')
+  put(dest, 'dist/y')
+
+  const r = rig(['close', '--work', 'ignored-rebuilt', '--abandoned'])
+  assert.equal(r.code, 0, r.out)
+  assert.doesNotMatch(strip(r.out), /ignored (file|folder)/)
+  assert.match(strip(r.out), /removed worktree billing/)
+})
+
+test('an ignored file inside a tracked folder of a rebuilt name is still named (#301)', () => {
+  const dest = ignoringWork('ignored-in-bin')
+  put(dest, 'bin/run.sh', 'echo run\n')
+  gitMust(dest, 'add', 'bin/run.sh')
+  gitMust(dest, 'commit', '-qm', 'a tracked bin folder')
+  put(dest, 'bin/.env.local', 'SECRET=only-here\n')
+  put(dest, 'node_modules/x')
+
+  const r = rig(['close', '--work', 'ignored-in-bin', '--abandoned'])
+  assert.equal(r.code, 0, r.out)
+  const out = strip(r.out)
+  assert.match(out, /billing: 1 ignored file goes with it when it is removed, and nothing else holds it:\n\s+• bin\/\.env\.local\n/)
+  assert.doesNotMatch(out, /node_modules/)
+})
+
+test('an empty ignored folder is not named (#301)', () => {
+  const dest = ignoringWork('ignored-empty')
+  fs.mkdirSync(path.join(dest, '.auth'))
+
+  const r = rig(['close', '--work', 'ignored-empty', '--abandoned'])
+  assert.equal(r.code, 0, r.out)
+  assert.doesNotMatch(strip(r.out), /ignored (file|folder)/)
+})
+
+test('a close names ten ignored files at most, and counts the rest (#301)', () => {
+  const dest = ignoringWork('ignored-many')
+  for (let i = 1; i <= 12; i++) put(dest, `run-${String(i).padStart(2, '0')}.log`)
+
+  const r = rig(['close', '--work', 'ignored-many', '--abandoned'])
+  assert.equal(r.code, 0, r.out)
+  const out = strip(r.out)
+  assert.match(out, /billing: 12 ignored files go with it when it is removed/)
+  assert.match(out, /run-10\.log\n\s+… and 2 more/)
+  assert.doesNotMatch(out, /run-11\.log/)
+})
+
+test('dotfiles and folders are named before other ignored files, so a secret is not lost in the count (#301)', () => {
+  const dest = ignoringWork('ignored-order')
+  put(dest, 'config/app.json', '{}\n')
+  gitMust(dest, 'add', 'config/app.json')
+  gitMust(dest, 'commit', '-qm', 'a tracked config folder')
+  // Logs that git lists before `config/`, so only the order puts the secret among the ten.
+  for (let i = 1; i <= 12; i++) put(dest, `app-${String(i).padStart(2, '0')}.log`)
+  put(dest, 'config/.env.local', 'SECRET=only-here\n')
+  put(dest, '.auth/state.json', '{}\n')
+
+  const r = rig(['close', '--work', 'ignored-order', '--abandoned'])
+  assert.equal(r.code, 0, r.out)
+  const out = strip(r.out)
+  assert.match(out, /billing: 13 ignored files and 1 folder go with it when it is removed/)
+  assert.match(out, /:\n\s+• \.auth\/\n\s+• config\/\.env\.local\n\s+• app-01\.log\n/)
+  assert.match(out, /app-08\.log\n\s+… and 4 more/)
+})
+
+// A secrets file `rig attach` copied in has its source, so it is not named while it still matches
+// it; edited in the worktree, the edit is the only copy, and it is.
+const machineFile = path.join(install, 'rig.local.json')
+const setMachine = over => fs.writeFileSync(machineFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(machineFile, 'utf8')), ...over }, null, 2))
+
+test('a secrets file attach copied in is not named while it matches its source (#301)', () => {
+  const source = path.join(tmp, 'secrets', 'billing.env')
+  put(path.dirname(source), path.basename(source), 'TOKEN=from-the-source\n')
+  setMachine({ secrets: { billing: [{ from: source, to: '.env.test' }] } })
+  try {
+    const kept = ignoringWork('ignored-copied')
+    assert.equal(fs.readFileSync(path.join(kept, '.env.test'), 'utf8'), 'TOKEN=from-the-source\n', 'attach copied it in')
+    put(kept, '.env.local', 'SECRET=only-here\n')
+    let r = rig(['close', '--work', 'ignored-copied', '--abandoned'])
+    assert.equal(r.code, 0, r.out)
+    assert.match(strip(r.out), /billing: 1 ignored file goes with it when it is removed, and nothing else holds it:\n\s+• \.env\.local\n/)
+    assert.doesNotMatch(strip(r.out), /\.env\.test/, 'its source holds it')
+
+    const edited = ignoringWork('ignored-copy-edited')
+    put(edited, '.env.test', 'TOKEN=edited-here\n')
+    r = rig(['close', '--work', 'ignored-copy-edited', '--abandoned'])
+    assert.equal(r.code, 0, r.out)
+    assert.match(strip(r.out), /billing: 1 ignored file goes with it when it is removed, and nothing else holds it:\n\s+• \.env\.test\n/)
+  } finally {
+    setMachine({ secrets: {} })
+  }
+})
+
+test('a worktree git will not list is said in one line, and the close carries on (#301)', () => {
+  const dest = ignoringWork('ignored-unlistable')
+  put(dest, '.env.local', 'SECRET=only-here\n')
+  // A corrupt index is one thing `git ls-files` refuses on and a forced removal does not.
+  fs.writeFileSync(gitMust(dest, 'rev-parse', '--path-format=absolute', '--git-path', 'index'), 'not an index')
+
+  const r = rig(['close', '--work', 'ignored-unlistable', '--abandoned', '--force'])
+  assert.equal(r.code, 0, r.out)
+  assert.match(strip(r.out), /billing: could not list its ignored files \([^)\n]+\), so none are named\n[\s\S]*removed worktree billing/)
+  assert.equal(fs.existsSync(dest), false)
+})
+
+// `rig close --dry-run` is the preview of a close, so it names what the close would name.
+test('rig close --dry-run names the ignored files the close would take, and changes nothing (#301)', () => {
+  const abandoning = ignoringWork('ignored-preview')
+  put(abandoning, '.env.local', 'SECRET=only-here\n')
+  let r = rig(['close', '--work', 'ignored-preview', '--abandoned', '--dry-run'])
+  assert.equal(r.code, 0, r.out)
+  assert.match(strip(r.out), /would abandon ignored-preview[\s\S]*billing: 1 ignored file would go with it, and nothing else holds it:\n\s+• \.env\.local\n/)
+  assert.ok(fs.existsSync(path.join(abandoning, '.env.local')), 'a preview changes nothing')
+  assert.equal(record('ignored-preview').closedAt, undefined)
+
+  assert.equal(rig(['new', 'ignored-preview-landed', '--title', 'ignored-preview-landed work', '--type', 'feat', '--no-ticket']).code, 0)
+  assert.equal(rig(['attach', 'billing', '--work', 'ignored-preview-landed']).code, 0)
+  const landing = worktree('ignored-preview-landed', 'billing')
+  fs.writeFileSync(path.join(landing, '.gitignore'), IGNORES)
+  gitMust(landing, 'add', '.gitignore')
+  commitWork(landing, 'ignored-preview-landed: the work')
+  gitMust(landing, 'push', '-q', '-u', 'origin', 'HEAD')
+  seedPr({
+    branch: 'feat/ignored-preview-landed-work', number: 61, state: 'MERGED', head: gitMust(landing, 'rev-parse', 'HEAD'),
+    url: 'https://github.com/acme/billing/pull/61', mergedAt: '2026-09-20T00:00:00Z',
+  })
+  put(landing, '.auth/state.json', '{}\n')
+  r = rig(['close', '--work', 'ignored-preview-landed', '--dry-run'])
+  assert.equal(r.code, 0, r.out)
+  assert.match(strip(r.out), /would close ignored-preview-landed[\s\S]*billing: 1 ignored folder would go with it, and nothing else holds it:\n\s+• \.auth\/\n/)
+  assert.ok(fs.existsSync(path.join(landing, '.auth', 'state.json')))
+
+  // The close it previewed, so no open work is left for the tests after this one.
+  assert.equal(rig(['close', '--work', 'ignored-preview', '--abandoned']).code, 0)
+  assert.equal(rig(['close', '--work', 'ignored-preview-landed']).code, 0)
 })
 
 // ------------------------------------------------- what now
