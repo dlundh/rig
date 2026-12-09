@@ -458,6 +458,7 @@ test('--field name=value,... overrides the org\'s configured default', () => {
   assert.equal(r.code, 0, r.out)
   const record = readJson(path.join(dataRoot, 'work', 't6', 'work.json'))
   const issue = twg().issues[record.tickets[0]]
+  // A --field value is the string typed: twg's argument is `customfield_10058=5`, which twg reads.
   assert.equal(issue.fields.customfield_10058, '5')
 })
 
@@ -736,14 +737,15 @@ test('a fetch that fails (remote unreachable) says so, rather than calling it a 
   }
 })
 
-test('close comments on a Jira ticket and never transitions it', () => {
+test('close comments on a Jira ticket and does not move it when the org maps no transitions', () => {
   const r = rig(['close', '--work', 't5'])
   assert.equal(r.code, 0, r.out)
   assert.match(r.out, /commented on PROJ-1/)
   const issue = twg().issues['PROJ-1']
   assert.equal(issue.comments.length, 1)
   assert.match(issue.comments[0], /No repos were attached/)
-  assert.match(issue.comments[0], /rig does not transition Jira tickets/)
+  assert.match(issue.comments[0], /rig does not move this ticket: move it yourself\./)
+  assert.equal(issue.status, undefined, 'never moved')
 })
 
 test('an old-shaped record (jiraKeys, stored path) is read and migrated on save', () => {
@@ -792,7 +794,7 @@ test('status and list read the PR for the work branch from GitHub', () => {
   assert.equal(g.status, 0, g.stderr)
   let r = rig(['status', '--work', 'old'])
   assert.equal(r.code, 0, r.out)
-  assert.match(r.out, /pr\s+#12 MERGED https:\/\/github\.com\/acme\/billing\/pull\/12/)
+  assert.match(r.out, /pr\s+#12 merged https:\/\/github\.com\/acme\/billing\/pull\/12/)
   r = rig(['list'])
   assert.match(r.out, /PR #12 merged/)
   assert.match(r.out, /safe to `rig close`/)
@@ -866,6 +868,25 @@ test('dash renders the captured payload, and writes nothing into the data root',
 
   assert.equal(gitIn(dataRoot, 'status', '--porcelain').stdout, before, 'the data root is untouched')
   assert.ok(!fs.existsSync(path.join(dataRoot, 'dash.html')), 'and nothing was written into it')
+})
+
+test('dash --from reads a capture an older rig wrote in GitHub\'s words as it reads one in rig\'s', () => {
+  const now = rig(['list', '--json']).stdout
+  const prs = JSON.parse(now).works.flatMap(w => w.repos.map(r => r.pr).filter(Boolean))
+  assert.ok(prs.some(p => p.state === 'merged'), 'the capture has a landed work to lose')
+  // What a rig from before decision 244 wrote: the same payload, its PR states in GitHub's words.
+  const old = now.replace(/"state": "(open|merged|closed)"/g, (_, s) => `"state": "${s.toUpperCase()}"`)
+  assert.notEqual(old, now)
+  const render = (name, text) => {
+    const captured = path.join(tmp, name)
+    fs.writeFileSync(captured, text)
+    const r = rig(['dash', '--from', captured, '--no-open'])
+    assert.equal(r.code, 0, r.out)
+    return fs.readFileSync(/dashboard at (.+)$/m.exec(strip(r.out))[1].trim(), 'utf8')
+  }
+  const fresh = render('payload-now.json', now)
+  assert.match(fresh, /What landed/)
+  assert.equal(render('payload-old.json', old), fresh)
 })
 
 test('dash --quick looks nothing up, and still renders what is recorded', () => {
@@ -1386,7 +1407,7 @@ test('acceptance: with gh unavailable, rig list --json still emits complete PR t
     assert.equal(checkout.pr.mergedAt, '2026-02-05T00:00:00Z')
     assert.equal(checkout.pr.approvedAt, '2026-02-03T00:00:00Z')
     assert.equal(checkout.firstCommitAt, '2026-01-30T09:00:00Z')
-    assert.equal(checkout.pr.state, 'MERGED', 'a record exists only for a merged PR, and says so')
+    assert.equal(checkout.pr.state, 'merged', 'a record exists only for a merged PR, and says so')
     assert.ok(!('prUnknown' in checkout), 'a stored record needs no GitHub call, so there is nothing to refuse')
   }
   // The point of the payload is the page. Rendering it is what proves the work did not

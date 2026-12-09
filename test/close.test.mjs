@@ -60,7 +60,7 @@ test('the squash merge lands the work under a new sha and deletes the head branc
   gitMust(dest, 'fetch', '-q', '--prune', 'origin')
   assert.notEqual(git(dest, 'rev-parse', '--abbrev-ref', '@{u}').status, 0, 'the upstream ref went with the branch')
   const out = rig(['status', '--work', 'squashed']).out
-  assert.match(out, /#5 MERGED/)
+  assert.match(out, /#5 merged/)
   assert.match(out, /commits 1 ahead/,
     'git reads the squashed commit as outstanding — which is what `close` used to refuse on')
 })
@@ -558,7 +558,7 @@ test('a record that will not read keeps the ticket open, and the close says whic
 
   assert.equal(r.code, 0, r.out)
   const out = strip(r.out)
-  assert.match(out, /1 work record could not be read, so whether it carries this work's GitHub tickets is unknown, and those stay open: mangled \(/)
+  assert.match(out, /1 work record could not be read, so whether it carries this work's tickets is unknown, and its GitHub tickets stay open and none is moved: mangled \(/)
   assert.equal(out.match(/could not be read/g).length, 1, out)
   assert.ok(out.includes('left acme/billing#96 open: could not tell whether mangled carries it'), out)
   assert.equal(issueNumbered(96).state, 'OPEN')
@@ -1192,6 +1192,28 @@ test('a failing check on a PR whose base moved names the base, read off a quiet 
     assert.doesNotMatch(offline.out, /stale base|^!/m)
   } finally {
     gitMust(mirror, 'remote', 'set-url', 'origin', bare('billing'))
+    Object.assign(pr, { checks: 'SUCCESS' })
+    setGithub(state)
+  }
+})
+
+test('rig next reads an errored check as failing, a required one not reported as pending, and names a word it does not understand', () => {
+  const state = github()
+  const pr = state.repos['acme/billing'].prs.find(p => p.number === 9)
+  const nextWith = checks => {
+    Object.assign(pr, { checks, reviewUnknown: false })
+    setGithub(state)
+    return rig(['next', '--work', 'what-now']).out
+  }
+  try {
+    assert.match(nextWith('ERROR'), /billing: the PR's checks are failing — fix them before it is handed over/)
+    const expected = nextWith('EXPECTED')
+    assert.match(expected, /billing \(pending\): the PR's checks have not all reported/)
+    assert.doesNotMatch(expected, /human reviewer/)
+    const odd = nextWith('SHELVED')
+    assert.match(odd, /billing: GitHub says the PR's checks are SHELVED, which rig does not understand — it is handed over once they pass/)
+    assert.doesNotMatch(odd, /human reviewer/)
+  } finally {
     Object.assign(pr, { checks: 'SUCCESS' })
     setGithub(state)
   }

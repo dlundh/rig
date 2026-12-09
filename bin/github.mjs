@@ -4,8 +4,9 @@
 // authenticates to nothing but git), and `githubInMemory` holds canned repos,
 // PRs and issues for tests. rig picks the adapter; see `github()` in rig.mjs.
 //
-// The interface, and what each call may do:
-//   auth()                              'ok' | 'unauthenticated' | 'missing'; never throws
+// The interface, and what each call may do. A state it answers (a PR's `state`, `checks`,
+// `decision`, `mergeable`) is in GitHub's own words; bin/hosts/github.mjs maps them to rig's.
+//   auth()                             'ok' | 'unauthenticated' | 'missing'; never throws
 //   repo(org, name)                     { name, language, visibility } with GitHub's canonical name, or null;
 //                                       visibility is 'public', 'internal' or 'private', or null when not said
 //   prForBranch(org, name, branch)      { number, state, base, head, merge, url, openedAt, mergedAt, title, body, labels, additions, deletions, changedFiles } newest PR, or null
@@ -47,8 +48,10 @@
 // prReview has no not-found answer, so its null only ever means GitHub would not say, and
 // its one caller reads it so.
 //
-// createIssue, commentIssue and closeIssue are the tracker operations: what rig does to
-// a ticket. bin/jira.mjs presents the same operations for Jira under its own names.
+// Two ports stand on this one adapter. createIssue, commentIssue and closeIssue are the tracker
+// operations, what rig does to a ticket, and bin/providers/github.mjs reaches them; every other
+// call but pullsForCommit is the VCS host's, and bin/hosts/github.mjs reaches it. pullsForCommit
+// is bin/release-gather.mjs's, which uses this adapter directly.
 import { spawnSync } from 'node:child_process'
 import { TrackerError } from './errors.mjs'
 import { jsonCliHelpers, cliRunner } from './cli.mjs'
@@ -97,11 +100,13 @@ export function githubViaGh ({ exec = spawnGh } = {}) {
     refused(args, r)
   }
 
+  // Asked once per adapter: the host's own check and the GitHub tracker's ask the same question.
+  let authed
   return {
     auth () {
+      if (authed) return authed
       const r = exec(['auth', 'status'])
-      if (r.error) return 'missing'
-      return r.status === 0 ? 'ok' : 'unauthenticated'
+      return (authed = r.error ? 'missing' : r.status === 0 ? 'ok' : 'unauthenticated')
     },
     repo (org, name) {
       const out = unless404(['api', `repos/${org}/${name}`, '--jq', '{name,language,visibility}'])

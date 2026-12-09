@@ -6,6 +6,18 @@ Accepted, 2026-09-16. Supersedes DESIGN.md decision log entries 29 ("Agent fetch
 `rig` shells to `gh`; no credentials in `rig`") and 33 (`rig new --ticket` opens GitHub
 issues via `gh`; Jira tickets stay with the agent").
 
+Amended 2026-12-09 by [ADR 0006](0006-providers-are-ports.md): Jira is one provider behind the
+tracker port in `bin/providers/`.
+
+The "Not configurable" paragraph below is superseded by DESIGN.md decision 241 (2026-12-09): each
+org chooses how rig reaches Jira with `tracker.<org>.via` in rig.json, `twg` (this ADR, and the
+default when `via` is absent) or `rest` (Jira Cloud's REST API, `bin/jira-rest.mjs`). twg stays
+one option, not the built-in one. The rest of this ADR still describes the twg way in.
+
+Amended 2026-12-09 by [ADR 0007](0007-opt-in-ticket-transitions.md): "rig never transitions a
+Jira ticket" below holds only for an org that maps no `transitions` in rig.json. An org that maps
+rig's moments to its own states has rig move the ticket there.
+
 ## Context
 
 Decision 29 held that rig authenticates to nothing but git and never talks to Jira: the
@@ -24,12 +36,13 @@ dependencies) intact: no SDK, no stored credentials, one more CLI on PATH.
 ## Decision
 
 `twg` is rig's Jira client, named in code and handled the same way as `gh`: `bin/jira.mjs`
-is `bin/github.mjs`'s counterpart — one interface (`present`, `getIssue`, `createIssue`,
+is `bin/github.mjs`'s counterpart — one interface (`version`, `getIssue`, `createIssue`,
 `commentIssue`, `fieldMetadata`, `projectComponents`, `activeSprintId`), a `twgViaCli` adapter that shells to
 `twg`, and a `twgInMemory` adapter for tests. "twg not found" is handled like "gh not
 found" — `init` and `doctor` warn, nothing dies.
 
-Not configurable. One implementation, no seam for a second Jira client to plug into — the
+(Superseded by DESIGN.md decision 241, as the status says.) Not configurable. One
+implementation, no seam for a second Jira client to plug into — the
 same call `bin/github.mjs` made in PR 1: an adapter only earns its seam when a second one
 actually exists, and here that second adapter is the in-memory test double, not an
 alternative Jira client.
@@ -40,13 +53,13 @@ rig does three things with Jira, matching what it already does for GitHub:
   with per-org defaults from `rig.json` resolved first (below). `--parent PROJ-7` files it
   under an epic through twg's own `--parent`, never as a resolved field (DESIGN.md
   decisions 145–146).
-- **Fetch** (`rig new --key KTLO-42`): `twg jira workitem get` supplies the summary and
+- **Fetch** (`rig new --key PROJ-42`): `twg jira workitem get` supplies the summary and
   description, so the agent no longer has to fetch and pipe the brief itself for a
   Jira-tracked org. Piped stdin and `--title` still win when given.
 - **Write back on close**: a comment carrying the PR links and merge state, matching the
   content of GitHub's write-back. Unlike GitHub, rig **never transitions a Jira ticket**
-  — moving it (e.g. KTLO's two hops through "To Do" and "Start working" to reach "In
-  Progress") is org workflow, not rig's, and stays with the agent.
+  — moving it (in a project whose workflow needs two hops to reach In Progress, say) is
+  org workflow, not rig's, and stays with the agent.
 
 Everything rig sends Jira as prose — the create's description, the close comment — is
 **markdown**, declared as such (`--description-format markdown`, `--body-format
@@ -80,14 +93,14 @@ only sets `kind`/`project`); an agent (or a human) adds it directly to `rig.json
 same way a catalogue entry gets corrected by hand. Field ids (`customfield_10058` for
 Story Points, say) are **discovered** through `twg jira workitem field
 create-metadata`, never pasted into `rig.json` or this codebase from a one-off
-inspection — the KTLO ids the `rig-workflow-gates` context doc records are a fixture
-for that org's data root, not a shortcut for this one. A single-value field takes a scalar
+inspection — ids one org's context doc records are a fixture for that org's data root,
+not a shortcut for this one. A single-value field takes a scalar
 there, and a list only where Jira wants several: a one-item list reaches twg as a list.
 
 That holds for **custom** fields. `field create-metadata` turned out to return custom
 fields only (hugoforte/rig#45), so Jira's **system** fields — `components`, `labels`,
 `priority`, `versions`, `fixVersions` — cannot be discovered from it at all. They are a
-fixed list in `bin/rig.mjs` (`JIRA_SYSTEM_FIELDS`), which is not a hardcoded *site* fact:
+fixed list in `bin/providers/jira.mjs` (`JIRA_SYSTEM_FIELDS`), which is not a hardcoded *site* fact:
 a system field's id is its Jira name, the same on every site. Their allowed values still
 come from the site — components from `projectComponents`, the REST passthrough
 `twg api jira:/rest/api/3/project/<KEY>/components`. A name in neither place still dies.
@@ -124,7 +137,7 @@ prompt while rig itself stays single-shot (DESIGN.md decision 13).
   to a temp file. rig passes `--output-summary none` on every `-o json` call, so what it
   parses does not depend on who ran it (DESIGN.md decision 149). `twg api`, behind
   `projectComponents`, takes no `-o` and passes the REST answer through unwrapped.
-- Org resolution for a Jira fetch (`rig new --key KTLO-42`) is by project-prefix match
+- Org resolution for a Jira fetch (`rig new --key PROJ-42`) is by project-prefix match
   against `rig.json`'s configured orgs (`orgForJiraKey`); an unconfigured project is
   silently not fetched (the old piped-brief flow still works). Superseded by DESIGN.md
   decision 232: `orgForJiraKey` is gone, and a `PROJ-123` key is fetched and told in the
