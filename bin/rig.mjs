@@ -7423,7 +7423,7 @@ function doctorWork (cfg, id, root, roots, owners = null) {
 // does: the author of the commit that added a work's `work.json` is who ran its `rig new`. One
 // `git log` for the whole root, newest first, so a record added twice keeps its first author.
 // `me` is every address this machine commits to the root as: its identities, the root's own,
-// and git's `user.email` there. Null where git cannot say, which leaves every work checked.
+// and the author git commits as there. Null where git cannot say, which leaves every work checked.
 function workOwners (loc) {
   const root = loc.dataRoot
   const added = git(root, 'log', '--diff-filter=A', '--format=%x00%ae', '--name-only', '--', 'work/*/work.json')
@@ -7436,7 +7436,8 @@ function workOwners (loc) {
       if (id) started.set(id, author.toLowerCase())
     }
   }
-  const own = git(root, 'config', 'user.email').out
+  // Whoever git commits as in the root, from its config or the environment, as `git var` says.
+  const own = git(root, 'var', 'GIT_AUTHOR_IDENT').out.match(/<([^>]+)>/)?.[1]
   const me = new Set([...Object.values(load(loc).identities || {}), own].filter(Boolean).map(e => e.toLowerCase()))
   return { started, me }
 }
