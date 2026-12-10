@@ -452,6 +452,20 @@ test('a context doc is checked whether or not the work folder is here, and only 
   assert.equal(problemCount(found), 2, 'the heading and the missing folder; the placeholder is a chore')
 })
 
+test('open works someone else started, with no folder here, are one note that does not count', () => {
+  const found = doctorFindings(snap({
+    works: [
+      { id: 'theirs', closed: false, contradictions: [], folderMissing: false, strays: [], repos: [], contextDoc: [], elsewhere: true },
+      { id: 'also-theirs', closed: false, contradictions: [], folderMissing: false, strays: [], repos: [], contextDoc: [], elsewhere: true },
+      { id: 'mine', closed: false, contradictions: [], folderMissing: true, strays: [], repos: [] },
+    ],
+  }))
+  assert.doesNotMatch(says(found), /theirs:/, 'nothing is said about either by id')
+  assert.match(only(found, /started by others/).says, /^2 open work\(s\) started by others, with no folder on this machine — not checked here/)
+  assert.match(says(found), /mine: work folder missing but not closed/)
+  assert.equal(problemCount(found), 1, 'only this machine\'s own missing folder counts')
+})
+
 test('a missing work folder or worktree names the command that puts it back', () => {
   const found = doctorFindings(snap({
     works: [

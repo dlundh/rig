@@ -265,7 +265,9 @@ function rootFindings (root, counted = new Set()) {
 //                     catalogue entry, `commits` null for an entry nothing could measure
 //   works             every root's, in one list — [{ id, closed, contradictions,
 //                     folderMissing, strays, repos, holders, leftover }]: `holders` the roots
-//                     that hold the work's record, and `leftover` set only on a closed work
+//                     that hold the work's record, `elsewhere` set on an open work someone
+//                     else started whose folder is not on this machine (decision 246), and
+//                     `leftover` set only on a closed work
 //                     whose folder is still here, to when it stopped ("closed on 2026-09-30");
 //                     a record that would not read is { id, unreadable, holders } instead,
 //                     `unreadable` the sentence saying why. One entry per work that reads,
@@ -399,6 +401,8 @@ export function doctorFindings (snap = {}) {
       if (w.leftover) out.push(warn(`${w.id}: ${w.leftover}, but its folder is still on this machine — \`rig tidy\` clears it`))
       continue
     }
+    // A teammate's work, with no folder here: theirs to look after, and counted below (decision 246).
+    if (w.elsewhere) continue
     // The context doc lives in the data root, so it is checked whether or not the folder is here.
     // A lost or moved heading counts; a placeholder left is a chore, said and not counted.
     for (const f of w.contextDoc || []) out.push(warn(`${w.id}: ${f.text}`, { counts: f.counts }))
@@ -416,6 +420,11 @@ export function doctorFindings (snap = {}) {
       for (const t of r.pushTriggers || []) out.push(warn(`${w.id}: ${r.repo} on ${t.branch}: ${t.label}`, { counts: false }))
     }
   }
+
+  // Said once, and never counted: on a shared data root most open works are other people's, and
+  // a line each about folders that were never meant to be here buried this machine's own.
+  const elsewhere = (snap.works || []).filter(w => w.elsewhere).length
+  if (elsewhere) out.push(note(`${elsewhere} open work(s) started by others, with no folder on this machine — not checked here; \`rig restore <id>\` brings one here`))
 
   // And the work root itself: a folder no root has a record for. Asked once against the union
   // and never per root, because the work root is shared — "is this folder accounted for" has
