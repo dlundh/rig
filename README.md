@@ -20,6 +20,8 @@ rig new search-filters --title "Add filters to search" --key PROJ-42
 
 From there: `rig attach api` adds a repo, once per repo; `rig status` shows every worktree live; `rig next` says what is available now; `rig close` takes the worktrees away and keeps the record. Before the first work, `rig init` sets rig up once — see [Setting up](#setting-up) — and `rig doctor` checks the rest for you.
 
+New here? [docs/quick-start.md](docs/quick-start.md) is the ten-minute version of this page.
+
 rig is developed with rig: every piece of work behind the commits in this repo has a record in a rig data root.
 
 ## You, or your agent

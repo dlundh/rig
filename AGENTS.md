@@ -3,7 +3,8 @@
 `rig` assembles cross-repo worktrees for a piece of work and keeps the durable knowledge
 about that work in a **data root** — a committed checkout that holds the catalogue, the
 work records and `rig.json`. Read `DESIGN.md` for why it is shaped this way; this file is
-how to *use* it.
+how to *use* it. A person new to rig starts with [docs/quick-start.md](docs/quick-start.md);
+this file is the whole of it.
 
 ## The three roots
 
