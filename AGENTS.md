@@ -215,6 +215,33 @@ human named at the start, or three repos, the weight at which `rig next` offers 
 Stops are kept by the prompts and skills, not by rig: no command refuses because a stop was
 skipped, and none waits. rig records the choice and what the agent decided.
 
+## Asking the human: once, with answers
+
+Every question costs the human a context switch, and a design agreed in six rounds is one
+agreed six times. So before the design gate the agent asks **one round**:
+
+1. **Gather first.** Read the ticket, everything its **Read before the spec** list points at,
+   the catalogue entries of the repos in the set, the org doc, earlier works on the same repos
+   or ticket, and the human's standing rules (the org doc's "What we believe" and "Whose call it
+   is", the project's instructions, the agent host's memory). Most questions answer themselves
+   here.
+2. **A standing rule is not a question.** Where one decides something ("the desktop app is the
+   source of truth", "no schema changes"), follow it and name it in the Direction. Ask only
+   where the rule does not reach, or where following it costs something the human may not
+   expect, and then say which rule and what it costs.
+3. **One message, every open question, each with a recommendation.** Number them, give each the
+   options, the one you recommend and why in a line, so the human can answer `1 yes, 2 B, 3 as
+   you say`. Put the question whose answer changes the others first.
+4. **Record each answer** as it is given, with `rig note "<what was decided>" --why "<the
+   human's answer, or the rule>" --evidence <the chat or the document>`, and write it into the
+   Direction. A decision reversed later is a new note that names the old one.
+5. **A second round needs new evidence.** A document that arrived late, a ticket that changed
+   (`rig ticket --check`), code that disproves an assumption. Say what triggered it, and again ask
+   everything it reopens at once.
+
+This holds whether or not the design gate is a stop: with `--stops none` the agent still
+gathers, follows the rules and records its choices as notes, and the human reads them at review.
+
 ## Rules that matter
 
 1. **Never `git worktree add` inside the work root.** Use `rig attach`. rig owns that tree and

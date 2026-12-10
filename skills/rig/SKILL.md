@@ -55,7 +55,8 @@ Read `<root>/AGENTS.md` in full. It is the single source of truth for how rig wo
 | How is a repo verified, and is it verified at this patch | `rig check [--run]`; `rig status` says each repo's on its `checks` line |
 | Context doc edited by hand | `rig save -m "…"` |
 | A decision taken along the way, worth a reviewer seeing | `rig note "…" --why "…" --evidence <sha,pr,file:line>` |
-| Design agreed with the user | ask whether the PRs get an adversarial review, then `rig save -m "design agreed" --designed --adversarial` or `--no-adversarial` |
+| Writing the Direction, or about to ask the human anything about the design | read the ticket's **Read before the spec** list, the catalogue, the org doc and the standing rules first; then ask every open question in one round, each with your recommendation, and `rig note` each answer, as `AGENTS.md`'s "Asking the human" says |
+| Design agreed with the user | ask whether the PRs get an adversarial review (in that same round), then `rig save -m "design agreed" --designed --adversarial` or `--no-adversarial` |
 | The work's title turned out wrong | `rig save --title "…"` |
 | A ticket moved, or was recorded by mistake | `rig ticket <new> --replaces <old>`, `rig ticket --remove <key>` |
 | A ticket went to the wrong tracker, or was not told: the org's tracker (GitHub, Jira, Linear or none) decides, not the key | `rig doctor` names each org's tracker; `rig prompt setup` changes one |
