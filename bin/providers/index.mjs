@@ -24,6 +24,8 @@
 //                        nothing written until `send()`
 //   create(input)        optional, where `can.create`: the new key
 //   fetch(key, route), comment(key, body, route), close(key)   optional, each where `can` says so
+//                        (fetch answers { title, body }, and `related`, [{ key, title, relation }],
+//                        where the tracker says what the ticket points at)
 //   transition(key, moment, route)   optional, where `can.transition`: moves the ticket forward
 //                        along the path `route.config.transitions` maps `moment` to
 //                        (transitions.mjs, ADR 0007), and answers { from, to, hops, stays },

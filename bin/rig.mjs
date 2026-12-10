@@ -36,6 +36,7 @@ import { doctorFindings, problemCount, ISSUES_URL, RIG_URL } from './doctor.mjs'
 import { pushTriggers, quieterPrefixes, pushTriggersLabel } from './deploys.mjs'
 import { stackOf, stageOrder, nextStage, unknownStages, stageBranchProblem, stageTable, renderPlanRegion, refreshedPlan, planIsStale, adriftNote, onLandedStage, backToWorkBranch, escapeRe, withdrawalOf, withdrawnLabel, stackState } from './stages.mjs'
 import { locate, withDataRoot, load, readOrg, readMachine, writeMachine, writeOrg, strayOrgKeys, sameDir, insideDir, registry, workIdAt, rootHoldingWork, rootsCataloguing, DEFAULT_ROOT_NAME, LOCAL_CONFIG_ENV } from './roots.mjs'
+import { ticketSources, sourcesBlock } from './sources.mjs'
 
 // The tool checkout this file is part of, and the installation a run is a run *of* unless
 // it is told otherwise: a test drives this code against a throwaway installation in a temp
@@ -2633,6 +2634,14 @@ function byAgentFlag (flags) {
   return !!flags['by-agent']
 }
 
+// The brief with what the fetched ticket points at after it (decision 249): its parent, the
+// tickets linked to it and the documents its description links, for the agent to read before the
+// Direction. The brief alone where nothing was fetched or it points at nothing.
+const withSources = (brief, key, fetched) => {
+  const block = fetched ? sourcesBlock(key, ticketSources(key, fetched)) : ''
+  return block ? `${brief}\n\n${block}` : brief
+}
+
 cmds.new = ({ flags, positional }) => {
   sayCurrentRoot()
   const cfg = config()
@@ -2778,7 +2787,7 @@ cmds.new = ({ flags, positional }) => {
     .replace(/\{\{TITLE\}\}/g, title || id)
     .replace(/\{\{KEYS\}\}/g, work.tickets.join(', ') || '_none_')
     .replace(/\{\{DATE\}\}/g, new Date().toISOString().slice(0, 10))
-    .replace(/\{\{BRIEF\}\}/g, brief || fetched?.body || '_TODO: one line, then the narrative. State scope explicitly._'))
+    .replace(/\{\{BRIEF\}\}/g, () => withSources(brief || fetched?.body || '_TODO: one line, then the narrative. State scope explicitly._', projectKey, fetched)))
   // With the record itself, so a ticket or a repo that refuses below leaves the work bound to
   // the chat that made it.
   if (chat) recordChat(work, chat)

@@ -69,8 +69,8 @@ test('twg adapter: a transition with no toName is not taken to lead where its ow
 
 test('twg adapter: getIssue reads summary and description from the issue fields', () => {
   const { calls, twg } = canned(() => JSON.stringify({ data: { key: 'PROJ-42', fields: { summary: 'A bug', description: 'Steps to reproduce' } } }))
-  assert.deepEqual(twg.getIssue('PROJ-42'), { title: 'A bug', body: 'Steps to reproduce' })
-  assert.deepEqual(calls[0], ['jira', 'workitem', 'get', 'PROJ-42', '-o', 'json', '--output-summary', 'none', '--fields', 'summary,description'])
+  assert.deepEqual(twg.getIssue('PROJ-42'), { title: 'A bug', body: 'Steps to reproduce', related: [] })
+  assert.deepEqual(calls[0], ['jira', 'workitem', 'get', 'PROJ-42', '-o', 'json', '--output-summary', 'none', '--fields', 'summary,description,parent,issuelinks'])
 })
 
 test('twg adapter: getIssue fails with twg\'s own error when twg fails', () => {
@@ -88,7 +88,7 @@ test('twg adapter: getIssue fails loudly on a JSON shape it cannot read', () => 
 // See hugoforte/rig#22 — the fetch failed outright on the first ticket that had one.
 test('twg adapter: getIssue reads a workitem returned as an array under data', () => {
   const { twg } = canned(() => JSON.stringify({ data: [{ key: 'PROJ-77', summary: 'Import saved tokens', description: 'Plain enough' }] }))
-  assert.deepEqual(twg.getIssue('PROJ-77'), { title: 'Import saved tokens', body: 'Plain enough' })
+  assert.deepEqual(twg.getIssue('PROJ-77'), { title: 'Import saved tokens', body: 'Plain enough', related: [] })
 })
 
 // A real twg 1.3.3 `jira workitem get` answer, cut down: an array under `data`, with the
@@ -112,7 +112,7 @@ test('twg adapter: getIssue reads twg 1.3\'s apiVersion 2 answer', () => {
     }],
     meta: { resourceClass: 'entity', sourceMode: 'native', resourceType: 'jira.workitem', backend: 'rest' },
   }))
-  assert.deepEqual(twg.getIssue('PROJ-9'), { title: 'A bug', body: 'What happens\n\nIt breaks.' })
+  assert.deepEqual(twg.getIssue('PROJ-9'), { title: 'A bug', body: 'What happens\n\nIt breaks.', related: [] })
 })
 
 test('twg adapter: getIssue flattens an ADF description to plain text', () => {
@@ -127,17 +127,17 @@ test('twg adapter: getIssue flattens an ADF description to plain text', () => {
 
 test('twg adapter: getIssue keeps the summary when the description is an empty ADF doc', () => {
   const { twg } = canned(() => JSON.stringify({ data: [{ summary: 'A bug', description: { type: 'doc', version: 1, content: [] } }] }))
-  assert.deepEqual(twg.getIssue('PROJ-42'), { title: 'A bug', body: '' })
+  assert.deepEqual(twg.getIssue('PROJ-42'), { title: 'A bug', body: '', related: [] })
 })
 
 test('twg adapter: getIssue keeps the summary when there is no description at all', () => {
   const { twg } = canned(() => JSON.stringify({ data: [{ summary: 'A bug' }] }))
-  assert.deepEqual(twg.getIssue('PROJ-42'), { title: 'A bug', body: '' })
+  assert.deepEqual(twg.getIssue('PROJ-42'), { title: 'A bug', body: '', related: [] })
 })
 
 test('twg adapter: getIssue reads the description when there is no summary', () => {
   const { twg } = canned(() => JSON.stringify({ data: [{ description: 'Just a body' }] }))
-  assert.deepEqual(twg.getIssue('PROJ-42'), { title: '', body: 'Just a body' })
+  assert.deepEqual(twg.getIssue('PROJ-42'), { title: '', body: 'Just a body', related: [] })
 })
 
 // One real ticket's description was exactly this: one embedCard and nothing else. A card carries
@@ -372,7 +372,7 @@ const world = () => ({
 test('in-memory adapter: getIssue and commentIssue read and mutate canned issues', () => {
   const state = world()
   const twg = twgInMemory(state)
-  assert.deepEqual(twg.getIssue('PROJ-1'), { title: 'Existing', body: 'desc' })
+  assert.deepEqual(twg.getIssue('PROJ-1'), { title: 'Existing', body: 'desc', related: [] })
   twg.commentIssue('PROJ-1', 'done')
   assert.deepEqual(state.issues['PROJ-1'].comments, ['done'])
   assert.throws(() => twg.getIssue('PROJ-999'), /PROJ-999/)

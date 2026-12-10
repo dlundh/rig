@@ -18,7 +18,7 @@
 //   placed()                                   are an email and a token placed? asks Jira
 //                                                nothing; throws JiraError only for a key file
 //                                                named and unreadable
-//   getIssue(key)                                { title, body }
+//   getIssue(key)                                { title, body, related }, as bin/jira.mjs
 //   createIssue({ project, type, summary, description, assignee, parent, fields })   the new key
 //   commentIssue(key, body)
 //   fieldMetadata(project, type)                 [{ id, name, allowedValues }], system fields too
@@ -31,7 +31,7 @@
 // Descriptions and comments are given as markdown, as to twg, and sent as ADF
 // (bin/markdown-adf.mjs). Every call but placed() throws JiraError when there are no credentials
 // or the call fails.
-import { JiraError, twgInMemory } from './jira.mjs'
+import { JiraError, twgInMemory, relatedTickets } from './jira.mjs'
 import { dotenvValue, placed } from './http.mjs'
 import { markdownToAdf, adfToText, tidyText } from './markdown-adf.mjs'
 
@@ -154,9 +154,9 @@ export function jiraViaRest ({ request, site, credentials, sites = () => [] }) {
     siteProblem: untrusted,
     placed: () => !!credentials(),
     getIssue (key) {
-      const issue = get(`/rest/api/3/issue/${enc(key)}?fields=summary,description`)
+      const issue = get(`/rest/api/3/issue/${enc(key)}?fields=summary,description,parent,issuelinks`)
       const fields = issue?.fields || fail(`could not read summary/description from Jira's answer for ${key}`)
-      return { title: tidyText(adfToText(fields.summary)), body: tidyText(adfToText(fields.description)) }
+      return { title: tidyText(adfToText(fields.summary)), body: tidyText(adfToText(fields.description)), related: relatedTickets(fields) }
     },
     createIssue ({ project, type, summary, description, assignee, parent, fields = {} }) {
       const f = { project: { key: project }, issuetype: { name: type }, summary, description: markdownToAdf(description) }
