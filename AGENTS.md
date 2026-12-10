@@ -434,6 +434,13 @@ Two habits worth keeping from the docs this inherits:
 - **"Key data points"** — column semantics, config keys, idempotency keys. The
   expensive-to-rediscover facts. This is the section that must still be useful in two years.
 
+**A ticket that changed stops the gate.** rig keeps each ticket as it read at `rig new --key`
+(`work/<id>/tickets/<KEY>.md`). `rig save --designed` and `rig pr` read it again, and when it
+changed they stop and print what changed. Read the change, bring the Problem, the Direction and
+the code in line with it, ask the human about anything it reopens, then `rig ticket --accept`
+and run the command again. `rig ticket --check` asks the same question any time. A tracker
+that cannot be reached is said and does not stop the work.
+
 **End the design gate with `rig save --designed --adversarial` (or `--no-adversarial`).** Every rig command that changes a work
 (`new`, `ticket`, `chat` with a link, `attach`, `detach`, `restore`, `reopen`, `plan`, `save`, `note`, `close`, `backfill`, `check --run`) ends by committing the whole
 data root and pushing it when it has an upstream — one line says which commit and whether

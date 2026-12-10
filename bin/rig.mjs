@@ -1750,6 +1750,75 @@ function sayTicketWrites (writes) {
   }
 }
 
+// ------------------------------------------------ ticket drift (decision 250)
+
+// A ticket as rig read it, kept in the work's record so a later read can be compared with it: on
+// one work the ticket's acceptance criteria were rewritten after the branch was built, and nobody
+// knew. One file per ticket, `work/<id>/tickets/<KEY>.md`, written where the work learns the
+// ticket (`rig new --key`), where the design is agreed, and by `rig ticket --accept`.
+const snapshotFile = (id, key) => path.join(recordDir(id), 'tickets', `${String(key).replace(/[^\w.-]/g, '_')}.md`)
+const snapshotText = (key, t) => [
+  `# ${key}: ${t.title || ''}`, '', (t.body || '').trim(), '',
+  ...((t.related || []).length ? ['Related:', ...t.related.map(r => `- ${r.key} (${r.relation}): ${r.title || ''}`), ''] : []),
+].join('\n')
+
+// Each of the work's own tickets read now, against what the record kept: `changed` with git's diff
+// of the two, `fresh` where nothing was kept yet, `unread` where the tracker cannot be asked or
+// would not answer. Reads only; `keepSnapshots` writes.
+function ticketDrift (cfg, work) {
+  const out = { changed: [], fresh: [], unread: [], same: [] }
+  if (work.ticketsDeclined) return out
+  for (const key of work.tickets || []) {
+    const route = routeTicket(cfg, work, key)
+    const reader = !untoldBecause(key, route) && trackerProviders()[route.kind]
+    if (!reader?.can?.fetch) continue
+    let fetched = null
+    const failed = trackerFailure(() => { fetched = reader.fetch(key, route) })
+    if (failed) { out.unread.push({ key, why: failed }); continue }
+    const now = snapshotText(key, fetched)
+    const file = snapshotFile(work.id, key)
+    if (!exists(file)) { out.fresh.push({ key, text: now }); continue }
+    const then = readText(file)
+    if (then === now) { out.same.push({ key }); continue }
+    out.changed.push({ key, text: now, diff: textDiff(then, now, `${key} as recorded`, `${key} now`) })
+  }
+  return out
+}
+
+// What changed between two texts, as git's unified diff says it, with the labels given. git is
+// always here, and it is a better diff than one written for this.
+function textDiff (before, after, from, to) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rig-ticket-'))
+  try {
+    const a = path.join(dir, 'a'); const b = path.join(dir, 'b')
+    fs.writeFileSync(a, before); fs.writeFileSync(b, after)
+    const r = exec('git', ['diff', '--no-index', '--no-color', '-U2', '--src-prefix=', '--dst-prefix=', a, b])
+    return r.out.split('\n').filter(l => !/^(diff --git|index |--- |\+\+\+ )/.test(l)).join('\n')
+      .replace(/^/, `--- ${from}\n+++ ${to}\n`)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+}
+
+const keepSnapshots = (work, entries) => {
+  for (const { key, text } of entries) writeText(snapshotFile(work.id, key), text)
+}
+
+// The check made before work is built on a ticket, and before its PR: `moment` names which, for
+// the refusal. A changed ticket stops the command with what changed, until the doc is brought in
+// line and the change accepted; a ticket nothing was kept of is kept now where `keep` (a command
+// that commits), and a ticket the tracker would not answer for is said and gone past, since a
+// tracker that is down must not stop the work.
+function guardTicketDrift (cfg, work, moment, { keep = false } = {}) {
+  const d = ticketDrift(cfg, work)
+  for (const u of d.unread) warn(`${u.key}: could not read it to check for changes since it was recorded (${u.why})`)
+  if (keep && d.fresh.length) {
+    keepSnapshots(work, d.fresh)
+    for (const f of d.fresh) step(`recorded ${f.key} as it reads now, to tell later changes by`)
+  } else if (d.fresh.length) say(C.dim(`· ${d.fresh.map(f => f.key).join(', ')}: nothing recorded to compare with — \`rig ticket --accept\` records ${d.fresh.length === 1 ? 'it' : 'them'}`))
+  if (!d.changed.length) return
+  die(`${d.changed.map(c => c.key).join(', ')} changed since ${d.changed.length === 1 ? 'it was' : 'they were'} recorded, so ${moment} waits:\n\n${d.changed.map(c => c.diff).join('\n\n')}\n\n` +
+    `Read the change, bring the context doc (Problem, Direction) and the code in line with it, and ask the human about anything it reopens; then \`rig ticket --accept\` and run this again.`)
+}
+
 // ------------------------------------------------ ticket transitions (ADR 0007)
 
 // A comment's last line where rig does not move the ticket at that write: the provider's own for
@@ -2783,6 +2852,8 @@ cmds.new = ({ flags, positional }) => {
   // the chat that made it.
   if (chat) recordChat(work, chat)
   saveWork(cfg, work)
+  // The ticket as it read at the start, for the checks at the design gate and the PR (decision 250).
+  if (fetched) keepSnapshots(work, [{ key: projectKey, text: snapshotText(projectKey, fetched) }])
 
   const routes = {}
   if (flags.ticket && work.tickets.length) {
@@ -3148,10 +3219,34 @@ function correctTicket (cfg, work, from, to) {
   if (hadIt && !work.tickets.length) say(C.dim(`  ${work.id} has no ticket now — \`rig ticket <key>\` records one`))
 }
 
+// `rig ticket --check`: whether the work's tickets changed since they were recorded, with the diff,
+// exiting non-zero on a change. `rig ticket --accept`: record them as they read now, once the doc
+// is in line with them (decision 250).
+function ticketDriftCommand (cfg, work, flags, positional) {
+  if (flags.accept && flags.check) die('--check or --accept, not both')
+  if (positional.length || flags.remove !== undefined || flags.replaces !== undefined) die('--check and --accept take every ticket of the work, and nothing else')
+  if (typeof (flags.accept ?? flags.check) === 'string') die(`--${flags.accept ? 'accept' : 'check'} takes no value`)
+  const d = ticketDrift(cfg, work)
+  for (const u of d.unread) warn(`${u.key}: could not read it (${u.why})`)
+  if (flags.check) {
+    for (const s of d.same) ok(`${s.key}: unchanged since it was recorded`)
+    for (const f of d.fresh) say(`${f.key}: nothing recorded to compare with — \`rig ticket --accept\` records it`)
+    for (const c of d.changed) { warn(`${c.key} changed since it was recorded:`); say(c.diff) }
+    if (d.changed.length) current.exitCode = 1
+    return
+  }
+  const taken = [...d.fresh, ...d.changed]
+  if (!taken.length) return say(d.same.length ? 'every ticket reads as recorded — nothing to accept' : `${work.id} has no ticket rig can read`)
+  commitAs(work.id, `accepted ${taken.map(t => t.key).join(', ')}`)
+  keepSnapshots(work, taken)
+  for (const t of taken) ok(`${t.key}: recorded as it reads now`)
+}
+
 cmds.ticket = ({ flags, positional }) => {
   const cfg = config()
   const work = openWork(cfg, flags)
   const id = work.id
+  if (flags.accept || flags.check) return ticketDriftCommand(cfg, work, flags, positional)
   if (flags.remove !== undefined) {
     if (flags.remove === true) die('--remove needs the key to take off the record')
     if (positional.length || flags.replaces !== undefined) die('--remove takes the one key it removes, and nothing else')
@@ -3329,6 +3424,8 @@ cmds.save = ({ flags }) => {
   if (flags.designed) {
     if (work.closedAt) die(`${id} is closed — its design gate is behind it`)
     if (work.abandonedAt) die(`${id} was abandoned — its design gate is behind it`)
+    // The design is agreed against the ticket as it reads now, not as it read at the start.
+    guardTicketDrift(cfg, work, 'the design gate', { keep: true })
     // Re-recorded rather than refused: agreeing the design a second time is a real thing to
     // do after a rethink, and the date that matters is the one the current design was agreed.
     // The review choice is re-recorded with it, for the same reason.
@@ -4824,6 +4921,8 @@ cmds.pr = ({ flags }) => {
   // here, not after the PRs of the repos before it are open with their tickets left unmoved.
   for (const entry of work.repos) hostFor(entry.org, cfg)
 
+  // A PR built against a ticket that has since moved is caught here, not in review (decision 250).
+  guardTicketDrift(cfg, work, 'the pull request')
   const stack = work.stages.length ? stackOf(work, branchRows(cfg, work)) : []
   if (flags.refresh) return refreshPrs(cfg, work, stack)
   // A body is public and GitHub keeps its edit history, so a stage table that would say "PR
@@ -7725,6 +7824,11 @@ const USAGE = `  rig init                        one-time setup; "rig prompt set
                                    or a stage; the tracker is not told
   rig ticket --remove <key>       take a key off the record, wherever it is held; the
                                   tracker is not told
+  rig ticket --check              whether the work's tickets changed since rig recorded them,
+                                  with the diff; exits non-zero on a change
+  rig ticket --accept             record the work's tickets as they read now, once the context
+                                  doc is in line with a change; the design gate and rig pr
+                                  stop on a change until then
   rig chat <link>                 record the chat you are in as the work's current one, by
                                   the link the agent host gives it; rig never calls the host
   rig chat                        the chats the work has run in, newest first
