@@ -810,7 +810,9 @@ function syncDataRoot (label, loc, cfg, mine) {
     const { outcome, state, error } = co.fastForward(root)
     // Everything but these four is a data root with nothing to do, and a command about
     // to run is the wrong moment to be told about it.
-    if (outcome === 'diverged') {
+    if (outcome === 'diverged' && holdsPushes(loc)) {
+      say(C.dim(`· ${label}: ${state.behind} commit(s) from origin to take under the ${state.ahead} held here — rebased when this command commits`))
+    } else if (outcome === 'diverged') {
       warn(`${label}: ${state.behind} behind and ${state.ahead} ahead of origin — left alone; it is rebased when a command commits into it`)
     } else if (outcome === 'blocked') {
       warn(`${label}: ${state.behind} commit(s) behind origin with uncommitted changes — ${clear}, then it will fast-forward`)
@@ -2258,11 +2260,19 @@ function commitDataRoot (message, loc = where(), known = null) {
     warn(`${lockBusy(held)}; anything this command wrote waits in the tree for the next command, or \`rig save\` once it finishes. ${lockEscape(held)}`)
     return
   }
-  try { commitHeld(root, message, state) } finally { co.unlock(held.lock) }
+  try { commitHeld(root, message, state, holdsPushes(loc) && !current.pushNow) } finally { co.unlock(held.lock) }
 }
 
-// The commit and push `commitDataRoot` makes once it holds the lock.
-function commitHeld (root, message, state) {
+// Whether this machine holds its commits to a data root rather than pushing each one: `push` on
+// the root's entry in rig.local.json, `held` or `each`, the default (decision 245). A machine's
+// choice, not the org's: what it changes is when this machine's records reach the others, and
+// a shared root's main sees fewer, larger pushes. `rig save --push` sends what is held.
+const holdsPushes = loc => loc.entry?.push === 'held'
+
+// The commit and push `commitDataRoot` makes once it holds the lock. `hold` is a data root that
+// holds its commits: committed and rebased onto origin, so what is held stays a fast-forward,
+// and not pushed.
+function commitHeld (root, message, state, hold = false) {
   const commit = co.commitAll(root, message)
   if (commit.outcome === 'stage-failed') { warn(`data root: could not stage (${commit.error}) — commit it by hand`); return }
   if (commit.outcome === 'commit-failed') { warn(`data root: could not commit (${commit.error}) — the change waits for the next command`); return }
@@ -2275,6 +2285,7 @@ function commitHeld (root, message, state) {
     return
   }
   if (!staged && !state.ahead) { say(C.dim('· data root: nothing to commit, nothing to push')); return }
+  if (hold) { holdCommits(root, committed, staged); return }
 
   const sent = co.pushRebasing(root)
   if (sent.outcome === 'fetch-failed') { warn(`data root: ${committed}, but could not fetch from origin (${sent.error})${signIn(sent.error)} — nothing pushed`); return }
@@ -2286,6 +2297,26 @@ function commitHeld (root, message, state) {
   // `sent.hash` is HEAD as the rebase left it, which is not what was committed above.
   if (sent.outcome === 'push-failed') { warn(`data root: ${committed} as ${sent.hash}, but the push failed (${sent.error})${signIn(sent.error)} — push it by hand`); return }
   ok(`data root: ${staged ? `committed ${sent.hash}` : `pushed ${sent.hash}, committed earlier`} and pushed`)
+}
+
+// The end of a command in a data root that holds its commits: ours rebased onto what others
+// pushed, as `commitHeld` would before a push, and then left here. Nothing here dies, for
+// `commitDataRoot`'s reason; a rebase that cannot be made leaves the commits where they were,
+// still held, and `rig save --push` meets the same conflict later in the same words.
+function holdCommits (root, committed, staged) {
+  const rebased = co.rebaseOnUpstream(root)
+  const waiting = () => {
+    const n = co.describe(root).ahead
+    return n ? `${n} commit(s) held here — \`rig save --push\` sends them` : 'nothing held'
+  }
+  if (rebased.outcome === 'fetch-failed') { say(C.dim(`· data root: ${committed}; could not fetch from origin (${rebased.error}), ${waiting()}`)); return }
+  if (rebased.outcome === 'underway') { warn(`data root: ${committed}, but a rebase is already in progress in ${root} — finish or abort it; ${waiting()}`); return }
+  if (rebased.outcome === 'refused') { warn(`data root: ${committed}, but the rebase onto origin would not start (${rebased.error}); ${waiting()}`); return }
+  if (rebased.outcome === 'conflict-stuck') { warn(`data root: ${committed}, but rebasing onto origin hit a conflict and the abort failed — sort ${root} out by hand (git status)`); return }
+  if (rebased.outcome === 'conflict') { warn(`data root: ${committed}, but rebasing onto origin hit a conflict — rebase aborted, tree left clean; pull and resolve in ${root} before \`rig save --push\``); return }
+  const line = `data root: ${staged ? `committed ${rebased.hash}` : committed}, ${waiting()}`
+  if (staged) ok(line)
+  else say(C.dim(`· ${line}`))
 }
 
 // A mutating command's registration of what it is committing as. Called as soon as the
@@ -3297,6 +3328,13 @@ function offerNeighbours (work, name) {
 // branch or the id. `--outcome` records what landed and why it was worth doing.
 cmds.save = ({ flags }) => {
   const cfg = config()
+  if (typeof flags.push === 'string') die('--push takes no value — the flag is the answer')
+  // The push needs no work: what it sends is the data root's, and a machine holding its commits
+  // sends them from wherever it stands. With nothing else asked of it, outside a work it pushes
+  // alone, and inside one it also commits what is in the tree, as a plain save does.
+  if (flags.push) current.pushNow = true
+  const alone = flags.push && Object.keys(flags).every(k => ['push', 'data'].includes(k))
+  if (alone && !workInHand()) return commitAs(undefined, 'push')
   const work = openWork(cfg, flags)
   const id = work.id
   if (flags.message === true) die('-m needs a message')
@@ -7433,6 +7471,8 @@ function doctorRoot (name, loc, hasGit) {
     split: loc.split,
     exists: there,
     state: loc.split && there && hasGit ? co.describe(root) : null,
+    // How this machine pushes the root (decision 245): `held`, `each`, or a value it does not know.
+    push: loc.entry?.push ?? 'each',
     repoConfig: {
       path: loc.orgFile,
       exists: orgFileExists,
@@ -7559,7 +7599,7 @@ function doctorRootLocations (fallback) {
   const names = Object.keys(reg.roots)
   const base = { toolRoot: toolRoot(), localFile: reg.localFile, roots: reg.roots }
   if (!names.length) return [{ name: null, loc: fallback }]
-  return names.map(name => ({ name, loc: withDataRoot(base, reg.roots[name].path, { name }) }))
+  return names.map(name => ({ name, loc: withDataRoot(base, reg.roots[name].path, { name, entry: reg.roots[name] }) }))
 }
 
 // Which data root is in hand, or why there is none. Everywhere else an unresolvable selection
@@ -7818,6 +7858,9 @@ const USAGE = `  rig init                        one-time setup; "rig prompt set
        [--stops repos,design | none]  change the gates the agent waits at for the human
        [--by-agent]                with --designed: the agent agreed it, not the human;
                                    agreed again without it, the human has seen it
+       [--push]                    send the data root's commits now, where this machine
+                                   holds them ("push": "held" on its dataRoots entry);
+                                   needs no work
   rig note "..."                  append a row to the work's notes: a decision taken along the
        --why "..."                 way, why, and a pointer at the evidence; commits the data root
        --evidence <pointer,...>    a SHA, a PR, file:line, a path or a URL — never prose
@@ -8060,6 +8103,8 @@ function invocationOf ({
     requestedRepos: [],
     args: null,
     pendingCommit: null,
+    // `rig save --push`: send what a data root that holds its commits is holding (decision 245).
+    pushNow: false,
     command: null,
     exitCode: 0,
     // Each repo's visibility on GitHub as this run found it, and the repos it has already said

@@ -437,8 +437,11 @@ Two habits worth keeping from the docs this inherits:
 **End the design gate with `rig save --designed --adversarial` (or `--no-adversarial`).** Every rig command that changes a work
 (`new`, `ticket`, `chat` with a link, `attach`, `detach`, `restore`, `reopen`, `plan`, `save`, `note`, `close`, `backfill`, `check --run`) ends by committing the whole
 data root and pushing it when it has an upstream — one line says which commit and whether
-the push landed; a push that fails warns and never dies. But the context doc is edited by
-you, not by rig, so when the Direction section is agreed, run:
+the push landed; a push that fails warns and never dies. A machine whose data root entry says
+`"push": "held"` commits each command and holds the commits instead, and its line says how many
+wait; `rig save --push` sends them, from anywhere, and is the one to run before you hand a work
+to someone else. But the context doc is edited by you, not by rig, so when the Direction section
+is agreed, run:
 
 ```bash
 rig save -m "design agreed" --designed --adversarial   # records the design gate, commits, pushes

@@ -298,6 +298,12 @@ Rules 3 and 4 are why this stays out of your way: inside a work folder, or insid
 }
 ```
 
+**Fewer pushes to a shared root.** Every mutating command commits the whole data root and pushes it, so on a root the team shares, everyone's `main` moves with every `rig note`. `"push": "held"` on a root entry makes this machine commit each command and hold the commits; each later command rebases them onto what others pushed, `rig doctor` says how many are waiting, and `rig save --push` sends them, from any folder. Others see your records only once you push, so push before a handoff or a close you want them to read. `"each"`, the default, pushes every command as before.
+
+```json
+{ "dataRoots": { "team": { "path": "D:\\team\\rig-data", "push": "held" } } }
+```
+
 **Already set up with one root?** Nothing to do. A machine file with a single `dataRoot` still reads, as a registry of one called `default`; `rig init` rewrites it into `dataRoots` the first time it writes. That is a normalisation and not a migration — the machine half is gitignored, so no other machine has to hear about it.
 
 A name selects which knowledge is in hand and nothing else: there are no per-root flags and no per-root defaults. Why it is shaped this way is DESIGN.md decision 82.

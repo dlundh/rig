@@ -429,6 +429,23 @@ export function checkouts ({ run, env = () => process.env, machine = () => REAL_
     return false
   }
 
+  // Ours on top of theirs, and nothing sent: the first half of `pushRebasing`, and the whole of
+  // what a data root that holds its commits (decision 245) does at the end of a command, so the
+  // commits it holds stay on top of what others pushed and go out later as a fast-forward.
+  // Every outcome but `rebased` is `pushRebasing`'s own, with the same meaning.
+  function rebaseOnUpstream (dir) {
+    const fetched = fetch(dir)
+    if (!fetched.ok) return { outcome: 'fetch-failed', hash: null, error: fetched.error }
+    if (rebaseUnderway(dir)) return { outcome: 'underway', hash: null }
+    const rebase = git(dir, 'rebase', '-q', '@{u}')
+    if (rebase.code !== 0) {
+      if (!rebaseUnderway(dir)) return { outcome: 'refused', hash: null, error: firstLine(rebase.err) || 'no detail from git' }
+      const abort = git(dir, 'rebase', '--abort')
+      return { outcome: abort.code === 0 ? 'conflict' : 'conflict-stuck', hash: null, error: firstLine(rebase.err) }
+    }
+    return { outcome: 'rebased', hash: shortHead(dir) }
+  }
+
   // Ours on top of theirs, then pushed. The rebase is what makes two machines committing
   // to one data root work at all; the abort is what stops a conflict leaving a tree
   // mid-rebase for someone to find later.
@@ -447,16 +464,9 @@ export function checkouts ({ run, env = () => process.env, machine = () => REAL_
   //
   // `hash` is HEAD after the rebase rewrote it, which is not what it was before.
   function pushRebasing (dir) {
-    const fetched = fetch(dir)
-    if (!fetched.ok) return { outcome: 'fetch-failed', hash: null, error: fetched.error }
-    if (rebaseUnderway(dir)) return { outcome: 'underway', hash: null }
-    const rebase = git(dir, 'rebase', '-q', '@{u}')
-    if (rebase.code !== 0) {
-      if (!rebaseUnderway(dir)) return { outcome: 'refused', hash: null, error: firstLine(rebase.err) || 'no detail from git' }
-      const abort = git(dir, 'rebase', '--abort')
-      return { outcome: abort.code === 0 ? 'conflict' : 'conflict-stuck', hash: null, error: firstLine(rebase.err) }
-    }
-    const hash = shortHead(dir)
+    const rebased = rebaseOnUpstream(dir)
+    if (rebased.outcome !== 'rebased') return rebased
+    const { hash } = rebased
     const push = run('git', ['-C', dir, 'push', '-q'], { env: NO_PROMPT_ENV })
     if (push.code !== 0) return { outcome: 'push-failed', hash, error: firstLine(push.err) }
     return { outcome: 'pushed', hash }
@@ -573,5 +583,5 @@ export function checkouts ({ run, env = () => process.env, machine = () => REAL_
     } catch { return false }
   }
 
-  return { countCommits, describe, identify, fetch, fastForward, arrived, commitAll, pushRebasing, lock, unlock }
+  return { countCommits, describe, identify, fetch, fastForward, arrived, commitAll, rebaseOnUpstream, pushRebasing, lock, unlock }
 }

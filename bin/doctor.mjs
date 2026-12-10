@@ -133,8 +133,11 @@ function rootFindings (root, counted = new Set()) {
       }
       else if (!state.upstream) out.push(note('data root has no upstream — local only; push it to a private repo when ready'))
       else if (state.ahead === null) out.push(warn(`data root: git could not measure the distance from ${state.upstream} — \`git -C ${root.path} status\` says why`))
+      else if (state.ahead && root.push === 'held') out.push(note(`data root holds ${state.ahead} commit(s) on this machine — \`rig save --push\` sends them`))
       else if (state.ahead) out.push(warn(`data root has ${state.ahead} unpushed commit(s)`, { counts: false }))
       else if (dirty === 0) out.push(ok('data root is committed and pushed'))
+      if (![undefined, 'each', 'held'].includes(root.push)) out.push(warn(`data root: "push": ${JSON.stringify(root.push)} on its dataRoots entry is neither "each" nor "held" — read as "each", every command pushes`))
+      else if (root.push === 'held') out.push(note('data root holds its commits on this machine ("push": "held") — others see them after `rig save --push`'))
       // Measured against the last fetch, which a mutating command does for itself.
       if (state.behind) out.push(warn(`data root is ${state.behind} commit(s) behind origin — \`rig update\` fast-forwards it`))
     }
