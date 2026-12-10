@@ -78,8 +78,11 @@ lands is the last open one carrying it. Jira and Linear tickets move only where 
 rig's moments to the org's own states, each a state name or a path of them for a workflow that
 needs hops, as in `{ "started": ["To Do", "In Progress"], "prOpened": "In Review", "landed": "Done" }`.
 `started` moves the ticket when `rig new` binds it (`--key` or `--ticket`) or `rig ticket <key>`
-binds it later to an open work, `prOpened` when `rig pr` opens the work's PR, and `landed` when `rig close` finds
-every PR merged (not an abandon, not a close forced past an unmerged PR). A work recorded with
+binds it later to an open work, `designed` when `rig save --designed` records the design gate
+(ADR 0008), `prOpened` when `rig pr` opens the work's PR, and `landed` when `rig close` finds
+every PR merged (not an abandon, not a close forced past an unmerged PR). An org that lists
+`"comments": ["designed", "stageLanded"]` also gets a comment at the design gate and when
+`rig stage --land` lands stages; without it, nothing is said between open and close. A work recorded with
 `--no-ticket` moves none of its own tickets, even when its id holds a key; a ticket
 `rig stage <branch> --key` gives one of its stages still moves at `landed`, once that stage and
 the work have landed. rig moves forward only: a ticket someone already took further (In Review

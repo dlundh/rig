@@ -81,6 +81,9 @@ function trackerFindings (o, counted) {
   // the org is not moved until it is fixed.
   if (p.transitions && !p.transitionProblems?.length) out.push(note(`${o.org}: transitions ${p.transitions}`))
   for (const problem of p.transitionProblems || []) out.push(warn(`${o.org}: ${problem}`))
+  // The events past the open and the close the org has rig comment at (decision 248).
+  if (p.notices && !p.noticeProblems?.length) out.push(note(`${o.org}: comments at ${p.notices}`))
+  for (const problem of p.noticeProblems || []) out.push(warn(`${o.org}: ${problem}`))
   const c = p.check
   if (!c || c.tool === HOST_TOOL) return out
   if (c.ok) out.push(ok(`${o.org}: ${c.line}`))
@@ -257,7 +260,7 @@ function rootFindings (root, counted = new Set()) {
 //                     with a `transitions` map on an org with no tracker, as sentences;
 //                     `unknownKind` the kind rig.json names when
 //                     no provider has it, else null; `provider` { label, via, can, check,
-//                     transitions, transitionProblems } for a tracker rig
+//                     transitions, transitionProblems, notices, noticeProblems } for a tracker rig
 //                     knows, `can` the names of what it can do and `check` its provider's
 //                     { ok, line, fix } or null, asked once per kind however many orgs share
 //                     it, `transitions` the org's map as a line or null, and

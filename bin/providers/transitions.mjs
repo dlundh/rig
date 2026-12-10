@@ -5,11 +5,12 @@
 import { TrackerError } from '../errors.mjs'
 
 // rig's moments, in the order a work meets them: `rig new` or `rig ticket` binds a ticket,
-// `rig pr` opens the work's PR, `rig close` finds every PR merged.
-export const MOMENTS = ['started', 'prOpened', 'landed']
+// `rig save --designed` records the design gate (DESIGN.md decision 248), `rig pr` opens the
+// work's PR, `rig close` finds every PR merged.
+export const MOMENTS = ['started', 'designed', 'prOpened', 'landed']
 
 // Each moment as a footer says it.
-const WHEN = { started: 'when a work starts on it', prOpened: 'when its pull request opens', landed: 'when the work lands' }
+const WHEN = { started: 'when a work starts on it', designed: 'when its design is agreed', prOpened: 'when its pull request opens', landed: 'when the work lands' }
 
 const isState = s => typeof s === 'string' && s.trim() !== ''
 const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase()
