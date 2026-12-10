@@ -12,7 +12,7 @@ import { linearViaApi, linearInMemory, linearApiKey, linearKeyFile, postViaNode 
 import { jiraViaRest, jiraRestInMemory, jiraCredentials } from './jira-rest.mjs'
 import { keyFilePath, requestViaNode } from './http.mjs'
 import { trackerOfKey, untrackedKeys, isProjectKey, isGithubKey } from './trackers.mjs'
-import { trackerProviders as providerRegistry, isTicketKey, placeOfKey, routesByOrg, sameTicket, holdsTickets, parseTrackerFlag, mergeTrackerEntry, transitionPath, describeTransitions, transitionProblems, movesWhen } from './providers/index.mjs'
+import { trackerProviders as providerRegistry, isTicketKey, placeOfKey, routesByOrg, sameTicket, holdsTickets, parseTrackerFlag, mergeTrackerEntry, transitionPath, describeTransitions, transitionProblems, movesWhen, noticeProblems, commentsAt, describeNotices } from './providers/index.mjs'
 import { hostPorts, hostOf, hostProblem, hostMapProblems, hostMapReadable, webUrlOf, prFromUrl } from './hosts/index.mjs'
 import { worktrees, remotesInDirectory } from './worktrees.mjs'
 import { checkouts, unreadable, REAL_MACHINE, LOCK_STALE_MS } from './checkouts.mjs'
@@ -1821,6 +1821,23 @@ function moveTicket (m) {
 
 const moveTickets = moves => { for (const m of moves) moveTicket(m) }
 
+// The comments an org asks for between a work's open and its close (`tracker.<org>.comments`,
+// decision 248): `body` on each of `keys` whose org lists `event`. Like a move, a write-back and
+// never a gate: a comment that fails is a warning. An org that lists nothing hears nothing, which
+// is every org until it opts in. A ticket another open work carries is told all the same: this
+// is news of this work, not a claim on the ticket.
+function noticeTickets (cfg, work, event, body, keys = work.tickets || []) {
+  for (const key of new Set(keys)) {
+    const route = routeTicket(cfg, work, key)
+    if (untoldBecause(key, route)) continue
+    const tracker = trackerProviders()[route.kind]
+    if (!tracker?.can.comment || !commentsAt(route.config, event, { can: true, label: tracker.label })) continue
+    const failed = trackerFailure(() => tracker.comment(key, body, route))
+    if (failed) warn(`${key}: could not comment (${failed})`)
+    else step(`told ${key}: ${body.split('\n')[0]}`)
+  }
+}
+
 // A move as a dry run says it.
 const describeMove = m => m.skip || `move ${m.key} to ${moveTarget(m)}`
 const sayMoves = moves => { for (const m of moves) say(`  ${describeMove(m)}`) }
@@ -3393,6 +3410,14 @@ cmds.save = ({ flags }) => {
     ok(`${id}: titled "${title}"`)
   }
   saveWork(cfg, work)
+  // The design gate as a ticket moment, for the orgs that ask (decision 248): a move where the
+  // org maps `designed`, then a comment where it lists it. After the record is written, as `rig pr`
+  // moves after the PR is open: what the tracker is told is what the record now says.
+  if (flags.designed) {
+    moveTickets(plannedMoves(cfg, work, 'designed'))
+    const who = byAgent ? ', by the agent' : ''
+    noticeTickets(cfg, work, 'designed', `rig: the design of "${work.title}" is agreed${who}, ${choice ? 'with' : 'without'} an adversarial review of its pull requests.`)
+  }
   // The doc this save commits, checked against its template, said and never refused on.
   for (const f of contextDocFindings(work)) warn(f.text)
 }
@@ -5674,6 +5699,18 @@ function landStages (cfg, work, branch, flags) {
     const on = trees(cfg).state({ dir: entry.path, base: entry.base, recordedBase: entry.base, branch: work.branch }).on
     if (prs.some(pr => pr.branch === on)) say(`  ${C.dim(`the worktree is still on ${on} — ${backToWorkBranch(work).map(c => `\`${c}\``).join(', then ')}`)}`)
   }
+  noticeLanded(cfg, work, upTo, plans)
+}
+
+// The stages this landing merged, told to the work's tickets and each stage's own, where their
+// org lists `stageLanded` (decision 248): one comment per ticket, a line per stage with its PRs.
+// Only once every repo has landed, since a landing that died part way says what landed itself.
+function noticeLanded (cfg, work, stages, plans) {
+  const prsOf = st => plans.flatMap(p => p.prs.filter(pr => pr.branch === st.branch).map(pr => pr.url || `${p.entry.repo}#${pr.number}`))
+  const lines = stages.map(st => `- ${st.branch}${st.delivers ? `: ${st.delivers}` : ''}${prsOf(st).length ? ` (${prsOf(st).join(', ')})` : ''}`)
+  const body = `rig: ${stages.length === 1 ? 'a stage' : `${stages.length} stages`} of "${work.title}" landed in ${work.branch}.\n\n${lines.join('\n')}`
+  const own = work.ticketsDeclined ? [] : (work.tickets || [])
+  noticeTickets(cfg, work, 'stageLanded', body, [...own, ...stages.flatMap(st => st.tickets || [])])
 }
 
 // The open GitHub stack a lone stage PR sits in, or null: in none, or GitHub would not list
@@ -7469,6 +7506,8 @@ function doctorTracker (tracker, org) {
     check: p.check ? p.check(tracker, org) : null,
     transitions: describeTransitions(tracker),
     transitionProblems: transitionProblems(tracker, org, { can: p.can.transition, label: p.label }),
+    notices: describeNotices(tracker),
+    noticeProblems: noticeProblems(tracker, org, { can: p.can.comment, label: p.label }),
   }
 }
 

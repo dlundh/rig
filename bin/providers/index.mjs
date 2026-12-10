@@ -31,6 +31,8 @@
 //                        it cannot reach is a TrackerError naming where the ticket is
 //   A map's problems are `transitionProblems`' to say, for doctor and before each move, and
 //   never block a create, a fetch or a comment.
+//   `tracker.<org>.comments` lists the events past the open and the close an org wants a comment
+//   at (notices.mjs, decision 248); a list's problems are `noticeProblems`' to say, the same way.
 //   vias                 optional: the ways in an org may choose with `tracker.<org>.via`, the
 //                        first the default; `--tracker org=<kind>+<via>:arg` picks one
 //   via(config)          optional: the tool or API an org's config reaches it through, for
@@ -46,6 +48,7 @@ import * as linear from './linear.mjs'
 import * as none from './none.mjs'
 
 export { transitionPath, describeTransitions, transitionProblems, movesWhen, MOMENTS } from './transitions.mjs'
+export { noticeProblems, commentsAt, describeNotices, NOTICE_EVENTS } from './notices.mjs'
 
 const MODULES = [github, jira, linear, none]
 
