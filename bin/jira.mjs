@@ -14,7 +14,8 @@
 //                                                { text: its first stderr line, parts: null,
 //                                                failed: true } when it exits non-zero; null when
 //                                                twg cannot be spawned. Never throws
-//   getIssue(key)                                { title, body }
+//   getIssue(key)                                { title, body, related }: `related` the parent and
+//                                                linked tickets, [{ key, title, relation }]
 //   createIssue({ project, type, summary, description, assignee, parent, fields })   the new key
 //   commentIssue(key, body)
 // Both descriptions and comments are sent as **markdown**: twg's own default is HTML
@@ -71,6 +72,25 @@ function workitemFields (body) {
   return null
 }
 
+// A ticket's parent and its linked tickets, as Jira's `parent` and `issuelinks` fields carry them
+// (read off a real twg 1.5.0 answer, the same shape as the REST API's): each link names its type's
+// word for the direction it runs, `clones` or `is cloned by`, and the ticket at the other end.
+// Anything not in that shape is left out rather than guessed at: these are pointers to read, and
+// a missing one costs less than a wrong one.
+export function relatedTickets (fields) {
+  const out = []
+  const named = (issue, relation) => {
+    if (typeof issue?.key !== 'string') return
+    out.push({ key: issue.key, title: tidy(adfToText(issue.fields?.summary ?? '')), relation })
+  }
+  named(fields?.parent, 'parent')
+  for (const link of Array.isArray(fields?.issuelinks) ? fields.issuelinks : []) {
+    if (link?.outwardIssue) named(link.outwardIssue, link.type?.outward || 'links to')
+    else if (link?.inwardIssue) named(link.inwardIssue, link.type?.inward || 'linked from')
+  }
+  return out
+}
+
 // A description arrives as an ADF node tree; bin/markdown-adf.mjs flattens it.
 const tidy = tidyText
 
@@ -99,10 +119,10 @@ export function twgViaCli ({ exec = spawnTwg } = {}) {
       return readVersion(r.stdout || r.stderr)
     },
     getIssue (key) {
-      const out = must(['jira', 'workitem', 'get', key, ...JSON_OUT, '--fields', 'summary,description'])
+      const out = must(['jira', 'workitem', 'get', key, ...JSON_OUT, '--fields', 'summary,description,parent,issuelinks'])
       const fields = workitemFields(parseJson(out, 'twg jira workitem'))
       if (!fields) fail(`could not read summary/description from twg's JSON:\n${out}`)
-      return { title: tidy(adfToText(fields.summary)), body: tidy(adfToText(fields.description)) }
+      return { title: tidy(adfToText(fields.summary)), body: tidy(adfToText(fields.description)), related: relatedTickets(fields) }
     },
     // `--description-format markdown` because twg's default is HTML: without it a brief's
     // blank lines collapse into one run-on paragraph and anything angle-bracketed is eaten
@@ -217,8 +237,8 @@ export function twgInMemory (state) {
     version: () => (state.present === false ? null : readVersion(state.version ?? 'twg version 1.3.3')),
     getIssue (key) {
       guard()
-      const { title, body } = issue(key)
-      return { title, body }
+      const { title, body, related = [] } = issue(key)
+      return { title, body, related }
     },
     createIssue ({ project, type, summary, description, assignee, parent, fields = {} }) {
       guard()

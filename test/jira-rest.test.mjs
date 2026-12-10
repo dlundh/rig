@@ -21,9 +21,9 @@ const rest = (world, { request } = {}) => {
 test('jiraViaRest: getIssue reads the summary and flattens the ADF description', () => {
   const { jira, issues, calls } = rest()
   issues['PROJ-1'] = { title: 'A bug', body: markdownToAdf('Steps:\n\n- open it\n- see it break') }
-  assert.deepEqual(jira.getIssue('PROJ-1'), { title: 'A bug', body: 'Steps:\n\n- open it\n- see it break' })
+  assert.deepEqual(jira.getIssue('PROJ-1'), { title: 'A bug', body: 'Steps:\n\n- open it\n- see it break', related: [] })
   assert.equal(calls[0].path, '/rest/api/3/issue/PROJ-1')
-  assert.equal(calls[0].query, '?fields=summary,description')
+  assert.equal(calls[0].query, '?fields=summary,description,parent,issuelinks')
   assert.deepEqual(calls[0].auth, { user: 'dev@acme.example', secret: TOKEN })
 })
 
@@ -278,7 +278,7 @@ test('jiraViaRest: a site that is not Atlassian Cloud gets no credentials, unles
   const custom = jiraViaRest({ request: req => { seen.push(req.url); return { status: 200, text: '{"fields":{"summary":"s"}}' } }, site: 'jira.example.com', credentials: creds, sites: () => ['Jira.Example.com'] })
   assert.equal(custom.siteProblem(), null)
   assert.equal(custom.getIssue('PROJ-1').title, 's')
-  assert.equal(seen[0], 'https://jira.example.com/rest/api/3/issue/PROJ-1?fields=summary,description')
+  assert.equal(seen[0], 'https://jira.example.com/rest/api/3/issue/PROJ-1?fields=summary,description,parent,issuelinks')
 })
 
 test('isJiraSite: a host name, without a scheme or a path', () => {

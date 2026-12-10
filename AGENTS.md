@@ -430,6 +430,15 @@ command refuses; in doctor a lost or moved heading counts among the things to lo
 placeholder is a chore it says without counting. The headings are the template's, so renaming one
 in `templates/context.md` is a change to every open doc.
 
+**Read what the ticket points at before the Direction.** `rig new --key` ends the Problem
+section with a **Read before the spec** list: the ticket's parent, the tickets linked to it
+(a clone, a related idea) and every document its description links (a proposal on SharePoint,
+a Confluence page). Read each one in full, and what it links to that bears on the story,
+before you write a word of the Direction or ask the human anything. A spec drafted from the
+ticket's own text alone gets decided twice: the decisions it was written against are usually
+in those documents. Say in the Direction what each source settles. A link you cannot open
+(no connector, no access) is one of the open questions below, not a reason to guess.
+
 Two habits worth keeping from the docs this inherits:
 
 - **Inline epistemic markers.** `✅ CONFIRMED (2026-06-12)` / `❌ REFUTED by data (2026-06-12)`

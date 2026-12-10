@@ -105,7 +105,10 @@ export function trackerContract (name, setup) {
     const { provider, config, seed } = setup()
     if (!provider.can.fetch) return t.skip('cannot fetch')
     const key = seed({ title: 'A bug', body: 'Steps to reproduce' })
-    assert.deepEqual(provider.fetch(key, { org: config.org, config }), { title: 'A bug', body: 'Steps to reproduce' })
+    const got = provider.fetch(key, { org: config.org, config })
+    assert.deepEqual({ title: got.title, body: got.body }, { title: 'A bug', body: 'Steps to reproduce' })
+    // What the ticket points at, where the tracker says (decision 249): a list, empty for this one.
+    assert.ok(got.related === undefined || (Array.isArray(got.related) && !got.related.length), JSON.stringify(got.related))
   })
 
   test(`${name}: create answers a key it owns, and the tracker holds the ticket it sent`, t => {
