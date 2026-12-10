@@ -7423,7 +7423,7 @@ function doctorStamp (written) {
 // and the catalogue entry it reads are the data root's, and the work folder is the machine's,
 // which is the whole shape of a shared work root: `cfg` answers where the tree is, `root`
 // answers who has the paperwork for it.
-function doctorWork (cfg, id, root, roots) {
+function doctorWork (cfg, id, root, roots, owners = null) {
   const holders = rootHoldingWork(roots, id).holders.map(h => h.name)
   let work
   try { work = loadWork(cfg, id, root) } catch (e) {
@@ -7437,6 +7437,9 @@ function doctorWork (cfg, id, root, roots) {
   if (out.closed) return leftHere(cfg, work, roots) ? { ...out, leftover: stoppedOn(work) } : out
   out.contextDoc = contextDocFindings(work, root)
   const wd = workDir(cfg, id)
+  // A work whose folder is not here, and which someone else started, is theirs (decision 246):
+  // its folder is on their machine and its doc is theirs to finish, so doctor asks nothing of it.
+  if (!exists(wd) && othersWork(owners, id)) return { ...out, contextDoc: [], elsewhere: true }
   if (!exists(wd)) return { ...out, folderMissing: true }
   // As `rig close` reads them, so the two never disagree about a folder.
   out.strays = folderBlockers(cfg, work).filter(b => b.kind === 'stray').map(b => b.repo)
@@ -7451,6 +7454,37 @@ function doctorWork (cfg, id, root, roots) {
     }
   })
   return out
+}
+
+// Who started each work in a data root, and who this machine is there, for doctor to tell its own
+// works from a teammate's (decision 246). The record names no owner, so the data root's history
+// does: the author of the commit that added a work's `work.json` is who ran its `rig new`. One
+// `git log` for the whole root, newest first, so a record added twice keeps its first author.
+// `me` is every address this machine commits to the root as: its identities, the root's own,
+// and the author git commits as there. Null where git cannot say, which leaves every work checked.
+function workOwners (loc) {
+  const root = loc.dataRoot
+  const added = git(root, 'log', '--diff-filter=A', '--format=%x00%ae', '--name-only', '--', 'work/*/work.json')
+  if (added.code !== 0) return null
+  const started = new Map()
+  for (const entry of added.out.split('\0').filter(Boolean)) {
+    const [author, ...files] = entry.split('\n').map(l => l.trim()).filter(Boolean)
+    for (const f of files) {
+      const id = f.split('/')[1]
+      if (id) started.set(id, author.toLowerCase())
+    }
+  }
+  // Whoever git commits as in the root, from its config or the environment, as `git var` says.
+  const own = git(root, 'var', 'GIT_AUTHOR_IDENT').out.match(/<([^>]+)>/)?.[1]
+  const me = new Set([...Object.values(load(loc).identities || {}), own].filter(Boolean).map(e => e.toLowerCase()))
+  return { started, me }
+}
+
+// A work this machine neither started nor has a folder for; only asked once the folder is gone.
+// Unknown is never someone else's: a work git has no author for is checked, as before.
+const othersWork = (owners, id) => {
+  const who = owners?.started.get(id)
+  return !!who && !!owners.me.size && !owners.me.has(who)
 }
 
 // One data root, gathered: where it is, what git makes of it, the org half it carries and the
@@ -7669,7 +7703,12 @@ function doctorSnapshot () {
   const describe = hasGit ? git(toolRoot(), 'describe', '--tags', '--long', '--match', 'v[0-9]*').out : null
   const roots = doctorRootLocations(loc).map(root => doctorRoot(root.name, root.loc, hasGit))
   const disk = freeSpace(cfg.workRoot)
-  const rootWorks = roots.map(r => (r.exists ? listWorkIds(r.path).map(id => doctorWork(cfg, id, r.path, loc.roots)) : []))
+  const locs = doctorRootLocations(loc)
+  const rootWorks = roots.map((r, i) => {
+    if (!r.exists) return []
+    const owners = hasGit && r.state ? workOwners(locs[i].loc) : null
+    return listWorkIds(r.path).map(id => doctorWork(cfg, id, r.path, loc.roots, owners))
+  })
   // Routed with the root's whole `tracker` map, as a close routes them, not only its orgs'.
   roots.forEach((r, i) => {
     const input = { trackers: r.trackers, works: rootWorks[i].map(w => w.ticketed).filter(Boolean), rootOrgs: r.orgs.map(o => o.org), now: current.machine.now() }
