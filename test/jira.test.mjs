@@ -36,6 +36,28 @@ test('twg adapter: a twg --version that exits non-zero is a failure, said by its
   assert.deepEqual(canned(() => ({ code: 0, err: 'twg 1.3.4\n' })).twg.version(), { text: '1.3.4', parts: [1, 3, 4] }, 'a version printed on stderr is read too')
 })
 
+// twg's own refusals for want of a sign-in, as twg 1.5.0 words them.
+const SIGNED_OUT = {
+  oauth: 'Error: Your OAuth session has expired or been revoked. Run `twg login --site acme` to re-authenticate.\n  Your OAuth credentials are no longer accepted by Atlassian.',
+  never: "Error: You're not signed in. Run `twg login` to authenticate with your Atlassian account.",
+  token: 'Error: Your TWG token is invalid or expired. Run `twg login` to re-authenticate.',
+}
+
+test('twg adapter: a call refused for an expired or missing sign-in says so, with twg\'s own command to fix it', () => {
+  const expired = canned(() => ({ code: 1, err: SIGNED_OUT.oauth })).twg
+  assert.throws(() => expired.getIssue('PROJ-1'), e =>
+    /twg's sign-in to Atlassian has expired or is missing: run `twg login --site acme` yourself \(it signs in through a browser, so an agent cannot\), then run this rig command again$/.test(e.message))
+  for (const err of [SIGNED_OUT.never, SIGNED_OUT.token]) {
+    const twg = canned(() => ({ code: 1, err })).twg
+    assert.throws(() => twg.commentIssue('PROJ-1', 'hello'), e => /run `twg login` yourself/.test(e.message))
+  }
+})
+
+test('twg adapter: any other refusal is said as twg said it, and nothing about signing in is added', () => {
+  const twg = canned(() => ({ code: 1, err: 'Error: Issue does not exist or you do not have permission to see it.' })).twg
+  assert.throws(() => twg.getIssue('PROJ-404'), e => /Issue does not exist/.test(e.message) && !/sign-in/.test(e.message))
+})
+
 // In the shape of twg 1.4.7's answers to `get --fields status` and `transitions query`, every
 // key, id and name invented. What `transition` answers was not read: no real ticket was moved.
 test('twg adapter: status and transitions read twg 1.4.7 answers, and a transition is made by id', () => {

@@ -74,8 +74,22 @@ function workitemFields (body) {
 // A description arrives as an ADF node tree; bin/markdown-adf.mjs flattens it.
 const tidy = tidyText
 
+// twg refusing for want of a sign-in, in twg's own words (read out of twg 1.5.0): never signed
+// in, an OAuth session expired or revoked, an API token invalid or expired. Each names the
+// command that fixes it (`Run \`twg login\``), which `twgSignIn` lifts so the fix is twg's
+// exactly, site or profile included.
+export const TWG_NEEDS_SIGN_IN = /not signed in|session has expired|expired or been revoked|token is invalid or expired|no longer accepted by Atlassian/i
+
+// The rest of a refusal's sentence when it is one of those: what happened and the exact command,
+// which a person runs, since `twg login` signs in through a browser. Empty for any other refusal.
+export function twgSignIn (text) {
+  if (!TWG_NEEDS_SIGN_IN.test(text || '')) return ''
+  const command = /Run `(twg login[^`]*)`/.exec(text)?.[1] ?? 'twg login'
+  return ` — twg's sign-in to Atlassian has expired or is missing: run \`${command}\` yourself (it signs in through a browser, so an agent cannot), then run this rig command again`
+}
+
 export function twgViaCli ({ exec = spawnTwg } = {}) {
-  const { must } = cliRunner('twg', exec, fail)
+  const { must } = cliRunner('twg', exec, msg => fail(`${msg}${twgSignIn(msg)}`))
 
   return {
     version () {
